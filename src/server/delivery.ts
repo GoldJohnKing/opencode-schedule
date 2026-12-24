@@ -1,5 +1,5 @@
 import type { Session } from "@opencode/schema/session"
-import { Context, Effect, Layer } from "effect"
+import { Context, Duration, Effect, Layer, Option } from "effect"
 import type { Wait } from "../shared/domain.ts"
 import type { Delivery as Mode, Resolved } from "./options.ts"
 
@@ -28,6 +28,25 @@ export interface SessionPort {
     readonly text: string
     readonly delivery: Mode
   }) => Effect.Effect<unknown, unknown>
+  /**
+   * Session details. Read once more some time after a prompt is accepted,
+   * so the log shows whether the session took the prompt. Twice a scheduled
+   * prompt was accepted and never appeared in its session, and nothing was
+   * logged; this line is what was missing.
+   */
+  readonly state?: ((sessionID: Session.ID) => Effect.Effect<unknown, unknown>) | undefined
+}
+
+/** How long after an accepted prompt the session is read again. */
+export const checkDelay = Duration.seconds(3)
+
+const describe = (value: unknown): string => {
+  try {
+    const text = JSON.stringify(value) ?? String(value)
+    return text.length > 300 ? `${text.slice(0, 300)}…` : text
+  } catch {
+    return String(value)
+  }
 }
 
 export const layer = (session: SessionPort, options: Resolved): Layer.Layer<Service> =>
@@ -35,22 +54,45 @@ export const layer = (session: SessionPort, options: Resolved): Layer.Layer<Serv
     Service,
     Service.of({
       deliver: Effect.fn("Delivery.deliver")(function* (wait: Wait) {
-        return yield* session
+        const accepted = yield* session
           .prompt({
             sessionID: wait.sessionID,
             text: wait.prompt,
             delivery: options.delivery,
           })
           .pipe(
-            Effect.as(true),
+            Effect.map(Option.some),
             // Reported rather than propagated: the caller decides whether to
             // re-arm, and nothing upstream of it can retry.
             Effect.catchCause((cause) =>
               Effect.logError(`opencode-schedule: failed to deliver wait ${wait.id}`, cause).pipe(
-                Effect.as(false),
+                Effect.as(Option.none()),
               ),
             ),
           )
+        if (Option.isNone(accepted)) return false
+
+        yield* Effect.logInfo(
+          `opencode-schedule: delivered ${wait.id} to session ${wait.sessionID} as ${describe(accepted.value)}`,
+        )
+        const state = session.state
+        if (state !== undefined) {
+          // Detached: it must outlive this delivery, and it only logs.
+          yield* Effect.forkDetach(
+            Effect.gen(function* () {
+              yield* Effect.sleep(checkDelay)
+              const info = yield* state(wait.sessionID).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.succeed(`could not read the session: ${describe(cause)}`),
+                ),
+              )
+              yield* Effect.logInfo(
+                `opencode-schedule: session ${wait.sessionID} three seconds after delivery of ${wait.id}: ${describe(info)}`,
+              )
+            }),
+          )
+        }
+        return true
       }),
     }),
   )

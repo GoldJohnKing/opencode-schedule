@@ -27,11 +27,16 @@ export default Plugin.define({
           ),
       }
 
+      const session: Delivery.SessionPort = {
+        prompt: (input) => ctx.session.prompt(input),
+        state: (sessionID) => ctx.session.get({ sessionID }),
+      }
+
       // Built into the plugin's own scope. `Effect.provide` would release the
       // supervisor as soon as setup returned, taking every timer with it.
       const context = yield* Layer.build(
         Layer.effect(SupervisorTag, Supervisor.make(store, probe)).pipe(
-          Layer.provide(Delivery.layer(ctx.session, options)),
+          Layer.provide(Delivery.layer(session, options)),
         ),
       )
       const supervisor = Context.get(context, SupervisorTag)
