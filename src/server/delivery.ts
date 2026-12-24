@@ -40,6 +40,12 @@ export interface SessionPort {
 /** How long after an accepted prompt the session is read again. */
 export const checkDelay = Duration.seconds(3)
 
+/** A session read: only the fields that tell whether it took the prompt. */
+const outcomeOf = (info: unknown): unknown =>
+  info !== null && typeof info === "object" && "time" in info
+    ? { outcome: (info as { outcome?: unknown }).outcome, time: (info as { time?: unknown }).time }
+    : info
+
 const describe = (value: unknown): string => {
   try {
     const text = JSON.stringify(value) ?? String(value)
@@ -49,7 +55,12 @@ const describe = (value: unknown): string => {
   }
 }
 
-export const layer = (session: SessionPort, options: Resolved): Layer.Layer<Service> =>
+/** `from` names the location of this plugin instance, so the log tells the instances apart. */
+export const layer = (
+  session: SessionPort,
+  options: Resolved,
+  from: string,
+): Layer.Layer<Service> =>
   Layer.succeed(
     Service,
     Service.of({
@@ -73,7 +84,7 @@ export const layer = (session: SessionPort, options: Resolved): Layer.Layer<Serv
         if (Option.isNone(accepted)) return false
 
         yield* Effect.logInfo(
-          `opencode-schedule: delivered ${wait.id} to session ${wait.sessionID} as ${describe(accepted.value)}`,
+          `opencode-schedule: delivered ${wait.id} to session ${wait.sessionID} from ${from} as ${describe(accepted.value)}`,
         )
         const state = session.state
         if (state !== undefined) {
@@ -87,7 +98,7 @@ export const layer = (session: SessionPort, options: Resolved): Layer.Layer<Serv
                 ),
               )
               yield* Effect.logInfo(
-                `opencode-schedule: session ${wait.sessionID} three seconds after delivery of ${wait.id}: ${describe(info)}`,
+                `opencode-schedule: session ${wait.sessionID} three seconds after delivery of ${wait.id} from ${from}: ${describe(outcomeOf(info))}`,
               )
             }),
           )

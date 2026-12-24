@@ -36,7 +36,7 @@ export default Plugin.define({
       // supervisor as soon as setup returned, taking every timer with it.
       const context = yield* Layer.build(
         Layer.effect(SupervisorTag, Supervisor.make(store, probe)).pipe(
-          Layer.provide(Delivery.layer(session, options)),
+          Layer.provide(Delivery.layer(session, options, ctx.location.directory)),
         ),
       )
       const supervisor = Context.get(context, SupervisorTag)

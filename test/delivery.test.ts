@@ -28,7 +28,7 @@ describe("Delivery", () => {
       Effect.gen(function* () {
         const delivery = yield* Delivery.Service
         return yield* delivery.deliver(wait)
-      }).pipe(Effect.provide(Delivery.layer(session, options))),
+      }).pipe(Effect.provide(Delivery.layer(session, options, "/test"))),
     )
 
     expect(ok).toBe(true)
@@ -43,7 +43,7 @@ describe("Delivery", () => {
       Effect.gen(function* () {
         const delivery = yield* Delivery.Service
         return yield* delivery.deliver(wait)
-      }).pipe(Effect.provide(Delivery.layer(session, options))),
+      }).pipe(Effect.provide(Delivery.layer(session, options, "/test"))),
     )
 
     expect(ok).toBe(false)
@@ -69,7 +69,10 @@ describe("Delivery", () => {
 
         yield* TestClock.adjust(Duration.seconds(3))
         yield* TestClock.adjust(Duration.millis(0))
-      }).pipe(Effect.provide(Delivery.layer(session, options)), Effect.provide(TestClock.layer())),
+      }).pipe(
+        Effect.provide(Delivery.layer(session, options, "/test")),
+        Effect.provide(TestClock.layer()),
+      ),
     )
 
     expect(reads).toEqual([wait.sessionID])
@@ -88,7 +91,10 @@ describe("Delivery", () => {
         yield* TestClock.adjust(Duration.seconds(3))
         yield* TestClock.adjust(Duration.millis(0))
         return ok
-      }).pipe(Effect.provide(Delivery.layer(session, options)), Effect.provide(TestClock.layer())),
+      }).pipe(
+        Effect.provide(Delivery.layer(session, options, "/test")),
+        Effect.provide(TestClock.layer()),
+      ),
     )
 
     expect(ok).toBe(true)
