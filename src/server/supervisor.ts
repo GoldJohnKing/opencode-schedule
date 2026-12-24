@@ -52,8 +52,11 @@ const byFiringOrder = (waits: Iterable<Wait>): ReadonlyArray<Wait> =>
 export const make = (
   store: Store.Interface,
   probe: SessionProbe,
+  /** Names the location of this plugin instance in its log lines. */
+  from = "?",
 ): Effect.Effect<Interface, never, Delivery.Service | Scope.Scope> =>
   Effect.gen(function* () {
+    const tag = `opencode-schedule: [${from}] `
     const delivery = yield* Delivery.Service
     const fibers = yield* FiberMap.make<WaitID>()
     // The wait each armed timer follows, by id, so `sync` is idempotent and
@@ -85,7 +88,7 @@ export const make = (
       })
 
     const logStoreFailure = (operation: string) => (error: Store.StoreError) =>
-      Effect.logError(`opencode-schedule: ${operation}: ${error.display}`)
+      Effect.logError(`${tag}${operation}: ${error.display}`)
 
     const load = store.list.pipe(
       Effect.catch((error) =>
@@ -112,7 +115,7 @@ export const make = (
             Effect.tap((owned) =>
               owned
                 ? Effect.void
-                : Effect.logInfo(`opencode-schedule: ${wait.id} was already claimed elsewhere`),
+                : Effect.logInfo(`${tag}${wait.id} was already claimed elsewhere`),
             ),
             // Conservative: a store that cannot be read must never risk a
             // second delivery, so an unknown failure counts as not owned.
@@ -152,9 +155,7 @@ export const make = (
         const alive = yield* probe.exists(wait.sessionID)
         if (!alive) {
           // The claim already removed the record, so there is nothing to drop.
-          yield* Effect.logInfo(
-            `opencode-schedule: dropping ${wait.id}, session ${wait.sessionID} is gone`,
-          )
+          yield* Effect.logInfo(`${tag}dropping ${wait.id}, session ${wait.sessionID} is gone`)
           return Option.none<Wait>()
         }
 
@@ -164,14 +165,12 @@ export const make = (
         const now = yield* Clock.currentTimeMillis
         const retry = Store.nextAttempt(wait, now)
         if (retry === undefined) {
-          yield* Effect.logError(
-            `opencode-schedule: giving up on ${wait.id} after ${wait.attempts} attempts`,
-          )
+          yield* Effect.logError(`${tag}giving up on ${wait.id} after ${wait.attempts} attempts`)
           return Option.none<Wait>()
         }
 
         yield* Effect.logWarning(
-          `opencode-schedule: delivery of ${wait.id} failed, re-arming attempt ${retry.attempts}`,
+          `${tag}delivery of ${wait.id} failed, re-arming attempt ${retry.attempts}`,
         )
         yield* store.update(retry).pipe(Effect.catch(logStoreFailure("could not re-arm wait")))
         return Option.some(retry)
@@ -190,7 +189,7 @@ export const make = (
           // Negative delays fire immediately, which is what we want for a wait
           // that matured while OpenCode was not running.
           if (wait.firesAt < now) {
-            yield* Effect.logInfo(`opencode-schedule: ${wait.id} is overdue, firing now`)
+            yield* Effect.logInfo(`${tag}${wait.id} is overdue, firing now`)
           }
           yield* Effect.sleep(Duration.millis(Math.max(0, wait.firesAt - now)))
 
@@ -198,7 +197,7 @@ export const make = (
           if (!wait.id.startsWith("mem-")) {
             const state = yield* current(wait.id)
             if (state.kind === "missing") {
-              yield* Effect.logInfo(`opencode-schedule: ${wait.id} is no longer pending`)
+              yield* Effect.logInfo(`${tag}${wait.id} is no longer pending`)
               return
             }
             if (state.kind === "record" && !Store.equals(state.wait, wait)) {

@@ -35,11 +35,16 @@ export default Plugin.define({
       // Built into the plugin's own scope. `Effect.provide` would release the
       // supervisor as soon as setup returned, taking every timer with it.
       const context = yield* Layer.build(
-        Layer.effect(SupervisorTag, Supervisor.make(store, probe)).pipe(
+        Layer.effect(SupervisorTag, Supervisor.make(store, probe, ctx.location.directory)).pipe(
           Layer.provide(Delivery.layer(session, options, ctx.location.directory)),
         ),
       )
       const supervisor = Context.get(context, SupervisorTag)
+
+      // Shows in the log when OpenCode releases this plugin instance.
+      yield* Effect.addFinalizer(() =>
+        Effect.logInfo(`opencode-schedule: [${ctx.location.directory}] plugin scope closed`),
+      )
 
       // Arm whatever survived the last shutdown, firing anything overdue.
       yield* supervisor.sync
